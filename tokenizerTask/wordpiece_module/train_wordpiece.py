@@ -3,8 +3,8 @@ import os
 
 from tokenizers import Tokenizer
 from tokenizers.models import WordPiece
-from tokenizers.trainers import WordPieceTrainer
 from tokenizers.pre_tokenizers import Whitespace
+from tokenizers.trainers import WordPieceTrainer
 
 
 def train_wordpiece_model(files_dir=None, save_dir=None, vocab_size=10000):
@@ -36,7 +36,7 @@ def train_wordpiece_model(files_dir=None, save_dir=None, vocab_size=10000):
         special_tokens=["[UNK]", "[CLS]", "[SEP]", "[PAD]", "[MASK]"],
         min_frequency=1,
         show_progress=True,
-        vocab_size=vocab_size
+        vocab_size=vocab_size,
     )
 
     # Step 3: 定义预分词规则（这里使用空格预切分）
@@ -93,19 +93,26 @@ def wordpiece_tokenizer(save_path=None):
     # output.ids: [37, 80, 6962, 7257, 9885, 3782, 8043, 9287, 6998, 12, 48, 4302, 4453, 13, 7141, 69, 9885, 3782, 8043, 9287, 6998, 9623, 7290, 6975, 7074, 69,
     #              7718, 7154, 7000, 7718, 3960, 3867, 6948, 4427, 7625, 8226, 3757, 3760, 84, 9111, 3959, 9229, 3940, 18]
 
+
 def parse_args():
-    parser = argparse.ArgumentParser(description='train bpe tokenizer')
-    parser.add_argument('--file_path', type=str, default=None, help='用于训练tokenizer的数据的文件路径')
-    parser.add_argument('--save_path', type=str, default=None, help='保存tokenizer模型的路径')
-    parser.add_argument('--vocab_size', type=int, default=10000, help='词表规模')
+    parser = argparse.ArgumentParser(description="train bpe tokenizer")
+    parser.add_argument(
+        "--file_path", type=str, default=None, help="用于训练tokenizer的数据的文件路径"
+    )
+    parser.add_argument(
+        "--save_path", type=str, default=None, help="保存tokenizer模型的路径"
+    )
+    parser.add_argument("--vocab_size", type=int, default=10000, help="词表规模")
 
     return parser.parse_args()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     args = parse_args()
     # 训练BPE模型
-    train_wordpiece_model(files_dir=args.file_path, save_dir=args.save_path, vocab_size=args.vocab_size)
+    train_wordpiece_model(
+        files_dir=args.file_path, save_dir=args.save_path, vocab_size=args.vocab_size
+    )
 
     # 使用BPE tokenizer进行分词
     wordpiece_tokenizer()

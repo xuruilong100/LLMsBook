@@ -5,22 +5,25 @@
 本项目分别介绍了bpe、unigram、wordpiece、sentencepiece的分词器训练方法
 
 项目主要结构如下：
+
 - dataset：存放数据的文件夹。
 - bpe_module：bpe训练的文件夹。
-  - train_bpe.py：训练bpe分词器代码。
+    - train_bpe.py：训练bpe分词器代码。
 - unigram_module：unigram训练的文件夹。
-  - train_unigram.py：训练unigram分词器代码。
+    - train_unigram.py：训练unigram分词器代码。
 - wordpiece_module：wordpiece训练的文件夹。
-  - train_wordpiece.py：训练wordpiece分词器代码。
+    - train_wordpiece.py：训练wordpiece分词器代码。
 - sentencepiece_module：sentencepiece训练的文件夹。
-  - train_sentencepiece.py：训练sentencepiece分词器代码。
+    - train_sentencepiece.py：训练sentencepiece分词器代码。
 
 ## bpe训练
 
 模型训练需要运行train_bpe.py文件。
 
 命令如下：
+
 - 模型训练训练
+
 ```shell
 cd bpe_module
 python3 train_bpe.py --file_path ../dataset  \
@@ -33,7 +36,9 @@ python3 train_bpe.py --file_path ../dataset  \
 模型训练需要运行train_unigram.py文件。
 
 命令如下：
+
 - 模型训练训练
+
 ```shell
 cd unigram_module
 python3 train_unigram.py --file_path ../dataset  \
@@ -46,7 +51,9 @@ python3 train_unigram.py --file_path ../dataset  \
 模型训练需要运行train_wordpiece.py文件。
 
 命令如下：
+
 - 模型训练训练
+
 ```shell
 cd wordpiece_module
 python3 train_wordpiece.py --file_path ../dataset  \
@@ -59,14 +66,15 @@ python3 train_wordpiece.py --file_path ../dataset  \
 模型训练需要运行train_wordpiece.py文件。
 
 命令如下：
+
 - 模型训练训练
+
 ```shell
 cd sentencepiece_module
 python3 train_sentencepiece.py --file_path ../dataset/lines.txt  \
                                --save_path ./models/spm_model  \
                                --vocab_size 10000
 ```
-
 
 ## 总结
 

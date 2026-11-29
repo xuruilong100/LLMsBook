@@ -1,7 +1,8 @@
 import argparse
+import os
 
 import sentencepiece as spm
-import os
+
 
 def train_sentencepiece(corpus_path, save_dir, vocab_size):
     """
@@ -26,13 +27,18 @@ def train_sentencepiece(corpus_path, save_dir, vocab_size):
 
     model_prefix = os.path.join(save_dir, "spm_model")
     print(f"model_prefix: {model_prefix}")
-    spm.SentencePieceTrainer.train(input=corpus_path, model_prefix=model_prefix, vocab_size=vocab_size,
-                                   model_type="bpe")
+    spm.SentencePieceTrainer.train(
+        input=corpus_path,
+        model_prefix=model_prefix,
+        vocab_size=vocab_size,
+        model_type="bpe",
+    )
 
     # Load the trained model
     sp = spm.SentencePieceProcessor()
     sp.load(f"{model_prefix}.model")
     return sp
+
 
 def do_predict(tokenizer):
     # 测试用例
@@ -49,20 +55,25 @@ def do_predict(tokenizer):
     # Encoded sentence 2: ['▁A', '▁lar', 'ge', '▁language', '▁model', '▁(', 'L', 'L', 'M', ')', '▁is', '▁a', '▁language', '▁model', '▁consist', 'ing', '▁of', '▁a', '▁ne', 'ur', 'al', '▁n', 'et', 'w', 'ork', '▁with', '▁many', '▁par', 'am', 'et', 'ers', '.']
 
 
-
 def parse_args():
-    parser = argparse.ArgumentParser(description='train bpe tokenizer')
-    parser.add_argument('--file_path', type=str, default=None, help='用于训练tokenizer的数据的文件路径')
-    parser.add_argument('--save_path', type=str, default=None, help='保存tokenizer模型的路径')
-    parser.add_argument('--vocab_size', type=int, default=10000, help='词表规模')
+    parser = argparse.ArgumentParser(description="train bpe tokenizer")
+    parser.add_argument(
+        "--file_path", type=str, default=None, help="用于训练tokenizer的数据的文件路径"
+    )
+    parser.add_argument(
+        "--save_path", type=str, default=None, help="保存tokenizer模型的路径"
+    )
+    parser.add_argument("--vocab_size", type=int, default=10000, help="词表规模")
 
     return parser.parse_args()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     args = parse_args()
 
     # 训练 SentencePiece 分词器
-    tokenizer = train_sentencepiece(corpus_path=args.file_path, save_dir=args.save_path, vocab_size=args.vocab_size)
+    tokenizer = train_sentencepiece(
+        corpus_path=args.file_path, save_dir=args.save_path, vocab_size=args.vocab_size
+    )
 
     do_predict(tokenizer)

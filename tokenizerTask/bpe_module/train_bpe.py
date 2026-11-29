@@ -1,10 +1,10 @@
 import argparse
+import os
 
 from tokenizers import Tokenizer
 from tokenizers.models import BPE
-from tokenizers.trainers import BpeTrainer
 from tokenizers.pre_tokenizers import Whitespace
-import os
+from tokenizers.trainers import BpeTrainer
 
 
 def train_bpe_model(files_dir=None, save_dir=None, vocab_size=10000):
@@ -35,7 +35,7 @@ def train_bpe_model(files_dir=None, save_dir=None, vocab_size=10000):
         special_tokens=["[UNK]", "[CLS]", "[SEP]", "[PAD]", "[MASK]"],
         min_frequency=1,
         show_progress=True,
-        vocab_size=vocab_size
+        vocab_size=vocab_size,
     )
 
     # Step 3: 定义预分词规则（这里使用空格预切分）
@@ -89,19 +89,29 @@ def bpe_tokenizer(model_path=None):
     # output.tokens:  ['A', 'lar', 'ge', 'language', 'model', '(', 'L', 'L', 'M', ')', 'is', 'a', 'language', 'model', 'consist', 'ing', 'of', 'a', 'ne', 'ur', 'al', 'n', 'et', 'work', 'with', 'many', 'par', 'am', 'et', 'ers', '.']
     # output.ids: [37, 9278, 3888, 7809, 7015, 12, 48, 48, 49, 13, 3561, 69, 7809, 7015, 9628, 3579, 3667, 69, 4050, 3829, 3586, 82, 3712, 6334, 4276, 7436, 7167, 3675, 3712, 3954, 18]
 
+
 def parse_args():
-    parser = argparse.ArgumentParser(description='train bpe tokenizer')
-    parser.add_argument('--file_path', type=str, default=None, help='用于训练tokenizer的数据的文件夹路径')
-    parser.add_argument('--save_path', type=str, default=None, help='保存tokenizer模型的路径')
-    parser.add_argument('--vocab_size', type=int, default=10000, help='词表规模')
+    parser = argparse.ArgumentParser(description="train bpe tokenizer")
+    parser.add_argument(
+        "--file_path",
+        type=str,
+        default=None,
+        help="用于训练tokenizer的数据的文件夹路径",
+    )
+    parser.add_argument(
+        "--save_path", type=str, default=None, help="保存tokenizer模型的路径"
+    )
+    parser.add_argument("--vocab_size", type=int, default=10000, help="词表规模")
     return parser.parse_args()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     args = parse_args()
 
     # 训练BPE模型
-    train_bpe_model(files_dir=args.file_path, save_dir=args.save_path, vocab_size=args.vocab_size)
+    train_bpe_model(
+        files_dir=args.file_path, save_dir=args.save_path, vocab_size=args.vocab_size
+    )
 
     # 使用BPE tokenizer进行分词
     bpe_tokenizer()
