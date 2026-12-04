@@ -2,4 +2,5 @@
 /PyCharmHome
 /LlamaFinetuneProj/.idea
 *.pyc
-/LlamaFinetuneProj/data/MiniLLM-0.2B-Base
+*.jsonl
+/LlamaFinetuneProj/model

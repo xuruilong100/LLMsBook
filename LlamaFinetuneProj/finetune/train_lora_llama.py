@@ -12,38 +12,42 @@ from peft import (
     set_peft_model_state_dict,
     # prepare_model_for_kbit_training
 )
+from peft.utils import TRANSFORMERS_MODELS_TO_LORA_TARGET_MODULES_MAPPING
 from transformers import (
-    AutoConfig,
-    AutoModelForCausalLM,
     AutoTokenizer,
     HfArgumentParser,
     set_seed,
     TrainingArguments,
     Trainer,
+    TrainerCallback,
+    LlamaForCausalLM,
 )
+
+_compute_dtype_map = {
+    "fp32": torch.float32,
+    "fp16": torch.float16,
+    "bf16": torch.bfloat16,
+}
 
 # logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger("train_model")
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="MiniLLM-0.2B LoRA fine-tuning")
+    parser = argparse.ArgumentParser(description="llama2-7B QLoRA")
     parser.add_argument(
         "--train_args_json",
         type=str,
-        default="./minillm-0.2B_LoRA.json",
+        default="./llama2-7B_LoRA.json",
         help="TrainingArguments的json文件",
     )
     parser.add_argument(
-        "--model_name_or_path",
-        type=str,
-        default="../data/MiniLLM-0.2B-Base",
-        help="模型id或local path",
+        "--model_name_or_path", type=str, default="", help="模型id或local path"
     )
     parser.add_argument(
         "--train_data_path",
         type=str,
-        default="../data/train.jsonl",
+        default="../data/train-small.jsonl",
         help="训练数据路径",
     )
     parser.add_argument(
@@ -53,21 +57,18 @@ def parse_args():
     parser.add_argument(
         "--max_input_length",
         type=int,
-        default=1024,
+        default=256,
         help="instruction + input的最大长度",
     )
     parser.add_argument(
-        "--max_output_length", type=int, default=1024, help="output的最大长度"
+        "--max_output_length", type=int, default=128, help="output的最大长度"
     )
     parser.add_argument("--lora_rank", type=int, default=4, help="lora rank")
     parser.add_argument("--lora_dim", type=int, default=8, help="")
     parser.add_argument("--lora_alpha", type=int, default=32, help="lora_alpha")
     parser.add_argument("--lora_dropout", type=float, default=0.05, help="lora dropout")
     parser.add_argument(
-        "--lora_module_name",
-        nargs="+",
-        default=["q_proj", "v_proj"],
-        help="要注入LoRA的模型层名称",
+        "--lora_module_name", type=list, default=["q_proj", "v_proj"], help=""
     )
     parser.add_argument(
         "--resume_from_checkpoint",
@@ -95,22 +96,21 @@ def tokenize_func(example, tokenizer, global_args, ignore_label_id=-100):
         if example["input"].strip():
             question += f"""\n{example['input']}"""
     answer = example["output"]
-    q_ids = tokenizer.encode(text=question, add_special_tokens=False)
+    q_ids = tokenizer.encode(text=question, add_special_tokens=True)
     a_ids = tokenizer.encode(text=answer, add_special_tokens=False)
-    prefix_length = len(tokenizer.build_inputs_with_special_tokens([], None))
-    pair_special_tokens = len(tokenizer.build_inputs_with_special_tokens([], []))
-    max_input_length = min(
-        global_args.max_input_length,
-        global_args.model_max_length - pair_special_tokens,
-    )
-    q_ids = q_ids[:max_input_length]
-    max_output_length = min(
-        global_args.max_output_length,
-        global_args.model_max_length - len(q_ids) - pair_special_tokens,
-    )
-    a_ids = a_ids[:max_output_length]
-    input_ids = tokenizer.build_inputs_with_special_tokens(q_ids, a_ids)
-    question_length = len(q_ids) + prefix_length
+    if len(q_ids) > global_args.max_input_length:
+        q_ids = q_ids[: global_args.max_input_length]
+    if len(a_ids) > global_args.max_output_length - 1:  # 1 - eos
+        a_ids = a_ids[: global_args.max_output_length - 1]
+    input_ids = q_ids + a_ids
+    # print(f"input_ids:{input_ids}")
+    # exit()
+    # # question_length = input_ids.index(tokenizer.bos_token_id)
+    # tt = []
+    # for kk in input_ids:
+    #     tt.append(str(type(kk)))
+    # print(Counter(tt))
+    question_length = len(q_ids)
     labels = [ignore_label_id] * question_length + input_ids[question_length:]
     return {"input_ids": input_ids, "labels": labels}
 
@@ -170,41 +170,54 @@ class LoRATrainer(Trainer):
         torch.save(self.args, os.path.join(output_dir, "training_args.bin"))
 
 
+class ProgressPrinterCallback(TrainerCallback):
+    def on_log(self, args, state, control, logs=None, **kwargs):
+        if not logs or state.max_steps <= 0:
+            return
+
+        progress = min(state.global_step / state.max_steps * 100, 100)
+        epoch = logs.get("epoch", state.epoch)
+        metrics = " | ".join(
+            f"{name}={value:.4f}"
+            for name, value in logs.items()
+            if isinstance(value, (int, float)) and name != "epoch"
+        )
+        print(
+            f"[训练进度] {state.global_step}/{state.max_steps} "
+            f"({progress:.1f}%) | epoch={epoch} | {metrics}",
+            flush=True,
+        )
+
+
 def train(global_args):
     hf_parser = HfArgumentParser(TrainingArguments)
     (hf_train_args,) = hf_parser.parse_json_file(json_file=global_args.train_args_json)
 
     set_seed(global_args.seed)
     hf_train_args.seed = global_args.seed
-    hf_train_args.fp16 = global_args.compute_dtype == "fp16"
-    hf_train_args.bf16 = global_args.compute_dtype == "bf16"
+    model_max_length = global_args.max_input_length + global_args.max_output_length
 
-    model_config = AutoConfig.from_pretrained(
-        global_args.model_name_or_path, trust_remote_code=True
-    )
-    global_args.model_max_length = getattr(
-        model_config,
-        "max_position_embeddings",
-        global_args.max_input_length + global_args.max_output_length,
-    )
+    print("global_args.model_name_or_path", global_args.model_name_or_path)
+
     tokenizer = AutoTokenizer.from_pretrained(
         global_args.model_name_or_path, trust_remote_code=True
     )
+    # print(f"tokenizer.pad_token_id:{tokenizer.unk_token_id}")
+    # exit()
+    lora_module_name = TRANSFORMERS_MODELS_TO_LORA_TARGET_MODULES_MAPPING["llama"]
 
     config = LoraConfig(
         r=global_args.lora_dim,
         lora_alpha=global_args.lora_alpha,
-        target_modules=global_args.lora_module_name,
+        target_modules=lora_module_name,
         lora_dropout=global_args.lora_dropout,
         bias="none",
         task_type=TaskType.CAUSAL_LM,
         inference_mode=False,
     )
-    model = AutoModelForCausalLM.from_pretrained(
-        global_args.model_name_or_path,
-        config=model_config,
-        trust_remote_code=True,
-    )
+    model = LlamaForCausalLM.from_pretrained(
+        args.model_name_or_path, torch_dtype=torch.float16
+    ).to("cpu")
 
     model = get_peft_model(model, config)
     resume_from_checkpoint = global_args.resume_from_checkpoint
@@ -215,7 +228,7 @@ def train(global_args):
             resume_from_checkpoint = False
         if os.path.exists(checkpoint_name):
             logger.info(f"Restarting from {checkpoint_name}")
-            adapters_weights = torch.load(checkpoint_name, map_location="cpu")
+            adapters_weights = torch.load(checkpoint_name)
             set_peft_model_state_dict(model, adapters_weights)
         else:
             logger.info(f"Checkpoint {checkpoint_name} not found")
@@ -229,8 +242,7 @@ def train(global_args):
         eval_dataset = get_datset(global_args.eval_data_path, tokenizer, global_args)
 
     data_collator = DataCollatorForLlama2(
-        pad_token_id=tokenizer.pad_token_id,
-        max_length=global_args.model_max_length,
+        pad_token_id=tokenizer.unk_token_id, max_length=model_max_length
     )
 
     print(train_dataset)
@@ -242,8 +254,14 @@ def train(global_args):
         train_dataset=train_dataset,
         eval_dataset=eval_dataset,
         data_collator=data_collator,
+        callbacks=[ProgressPrinterCallback()],
     )
 
+    print(
+        f"开始训练：{len(train_dataset)} 条训练数据，"
+        f"每 {hf_train_args.logging_steps} 步输出一次进度。",
+        flush=True,
+    )
     trainer.train(resume_from_checkpoint=resume_from_checkpoint)
     trainer.model.save_pretrained(hf_train_args.output_dir)
 
