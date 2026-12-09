@@ -4,3 +4,6 @@
 *.pyc
 *.jsonl
 /LlamaFinetuneProj/model
+/DPOProj/.idea
+/DPOProj/model
+/DPOProj/result-dpo

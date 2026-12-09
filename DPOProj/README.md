@@ -10,22 +10,18 @@
 - data_set.py：模型所需数据类文件
 - train.py：模型训练文件
 
-注意：由于GitHub不方便放模型文件，因此model文件夹中的模型bin文件，请从百度云盘中下载。
-
-| 文件名称 | 下载地址 | 提取码 |
-| --- |--- |---|
-| TinyLlama-1.1B |[百度云](https://pan.baidu.com/s/1GCH0tU9HUG95IdavVxgzHA) |j46b|
-
-
 ## 环境配置
-模型训练或推理所需环境，请参考requirements.txt文件。
+模型训练或推理所需环境，请参考requirements.txt文件。本项目使用CPU版PyTorch和FP32进行训练，无需CUDA或bitsandbytes；CPU训练速度较慢且需要较多内存。
+
+## 下载模型
+运行 `python download_model.py` 下载官方 TinyLlama-1.1B-Chat-v0.6 PyTorch 权重和分词器，保存至 `model/TinyLlama-1.1B-Chat-v0.6-pytorch`。脚本默认使用 Hugging Face 镜像，可以通过环境变量 `HF_ENDPOINT` 指定其他端点。下载中断后重新运行即可继续。
 
 ## 模型训练
 模型训练需要运行train.py文件
 
 命令如下：
 ```shell
-python3 train.py --device 0 
+python train.py
 ```
 注意：当服务器资源不同或读者更换数据等时，可以在模型训练时修改响应参数，详细参数说明见代码或阅读书3.3.3小节。
 
