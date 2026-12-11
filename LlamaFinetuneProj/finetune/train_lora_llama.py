@@ -55,6 +55,12 @@ def parse_args():
     )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
+        "--cpu_threads",
+        type=int,
+        default=8,
+        help="CPU计算线程数，默认为8，可根据实际速度调整",
+    )
+    parser.add_argument(
         "--max_input_length",
         type=int,
         default=256,
@@ -84,7 +90,7 @@ def parse_args():
         type=str,
         default="fp16",
         choices=["fp32", "fp16", "bf16"],
-        help="计算数据类型",
+        help="模型权重数据类型；CPU上fp32需要更多内存",
     )
     return parser.parse_args()
 
@@ -190,6 +196,9 @@ class ProgressPrinterCallback(TrainerCallback):
 
 
 def train(global_args):
+    if global_args.cpu_threads < 1:
+        raise ValueError("--cpu_threads must be a positive integer")
+    torch.set_num_threads(global_args.cpu_threads)
     hf_parser = HfArgumentParser(TrainingArguments)
     (hf_train_args,) = hf_parser.parse_json_file(json_file=global_args.train_args_json)
 
@@ -216,8 +225,11 @@ def train(global_args):
         inference_mode=False,
     )
     model = LlamaForCausalLM.from_pretrained(
-        args.model_name_or_path, torch_dtype=torch.float16
+        global_args.model_name_or_path,
+        torch_dtype=_compute_dtype_map[global_args.compute_dtype],
     ).to("cpu")
+    if hf_train_args.gradient_checkpointing:
+        model.config.use_cache = False
 
     model = get_peft_model(model, config)
     resume_from_checkpoint = global_args.resume_from_checkpoint

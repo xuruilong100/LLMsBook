@@ -1,8 +1,8 @@
 {
   "output_dir": "saved_files/llama2-7B_LoRA",
-  "per_device_train_batch_size": 4,
-  "gradient_accumulation_steps": 8,
-  "per_device_eval_batch_size": 4,
+  "per_device_train_batch_size": 1,
+  "gradient_accumulation_steps": 32,
+  "per_device_eval_batch_size": 1,
   "learning_rate": 1e-3,
   "num_train_epochs": 1.0,
   "lr_scheduler_type": "linear",
@@ -10,12 +10,19 @@
   "logging_steps": 1,
   "save_strategy": "steps",
   "save_steps": 5,
-  "eval_strategy": "steps",
-  "eval_steps": 5,
+  "eval_strategy": "epoch",
+  "prediction_loss_only": true,
   "optim": "adamw_torch",
-  "fp16": true,
+  "fp16": false,
+  "bf16": false,
+  "use_cpu": true,
+  "gradient_checkpointing": true,
+  "gradient_checkpointing_kwargs": {
+    "use_reentrant": false
+  },
   "remove_unused_columns": false,
   "ddp_find_unused_parameters": false,
   "seed": 42,
-  "dataloader_pin_memory": false
+  "dataloader_pin_memory": false,
+  "dataloader_num_workers": 0
 }
