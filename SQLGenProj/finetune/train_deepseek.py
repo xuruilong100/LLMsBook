@@ -1,52 +1,46 @@
-# -*- coding: utf-8 -*-
-# @ Time      : 2023/12/18 17:18
-# @ Author    : JunkRoy
-# @ e-mail  : shenroy92@gmail.com
-# @ Github  : https://github.com/JunkRoy
-# @ SoftWare  : PyCharm
-
 import copy
-import random
 from dataclasses import dataclass, field
 from typing import Optional, Dict, Sequence
 
 import torch
 import torch.distributed
 import transformers
-from transformers import Trainer
 from datasets import load_dataset
-
 from peft import (
     TaskType,
     LoraConfig,
     get_peft_model,
-    set_peft_model_state_dict,
     # prepare_model_for_kbit_training
 )
-from peft.utils import TRANSFORMERS_MODELS_TO_LORA_TARGET_MODULES_MAPPING
+from transformers import Trainer
 
 IGNORE_INDEX = -100
 EOT_TOKEN = "<|EOT|>"
 
 
 def build_instruction_prompt(instruction: str):
-    return '''
+    return """
 You are an AI programming assistant, utilizing the DeepSeek Coder model, developed by DeepSeek Company, and you only answer questions related to computer science. For politically sensitive questions, security and privacy issues, and other non-computer science questions, you will refuse to answer.
 ### Instruction:
 {}
 ### Response:
-'''.format(instruction.strip()).lstrip()
+""".format(instruction.strip()).lstrip()
 
 
 @dataclass
 class ModelArguments:
-    model_name_or_path: Optional[str] = field(default="/data/public_pretrain_models/deepseek-coder-1.3b-base")
+    model_name_or_path: Optional[str] = field(
+        default="/data/public_pretrain_models/deepseek-coder-1.3b-base"
+    )
     # output_dir: Optional[str] = field(default="../output/")
 
 
 @dataclass
 class DataArguments:
-    data_path: str = field(default="../data/dusql/llm_train_en.json", metadata={"help": "Path to the training data."})
+    data_path: str = field(
+        default="../data/dusql/llm_train_en.json",
+        metadata={"help": "Path to the training data."},
+    )
 
 
 @dataclass
@@ -55,7 +49,9 @@ class TrainingArguments(transformers.TrainingArguments):
     optim: str = field(default="adamw_torch")
     model_max_length: int = field(
         default=2048,
-        metadata={"help": "Maximum sequence length. Sequences will be right padded (and possibly truncated)."},
+        metadata={
+            "help": "Maximum sequence length. Sequences will be right padded (and possibly truncated)."
+        },
     )
 
 
@@ -68,7 +64,9 @@ def safe_save_model_for_hf_trainer(trainer: transformers.Trainer, output_dir: st
         trainer._save(output_dir, state_dict=cpu_state_dict)  # noqa
 
 
-def _tokenize_fn(strings: Sequence[str], tokenizer: transformers.PreTrainedTokenizer) -> Dict:
+def _tokenize_fn(
+    strings: Sequence[str], tokenizer: transformers.PreTrainedTokenizer
+) -> Dict:
     """Tokenize a list of strings."""
     tokenized_list = [
         tokenizer(
@@ -83,7 +81,8 @@ def _tokenize_fn(strings: Sequence[str], tokenizer: transformers.PreTrainedToken
 
     input_ids = labels = [tokenized.input_ids[0] for tokenized in tokenized_list]
     input_ids_lens = labels_lens = [
-        tokenized.input_ids.ne(tokenizer.pad_token_id).sum().item() for tokenized in tokenized_list
+        tokenized.input_ids.ne(tokenizer.pad_token_id).sum().item()
+        for tokenized in tokenized_list
     ]
 
     return dict(
@@ -95,13 +94,15 @@ def _tokenize_fn(strings: Sequence[str], tokenizer: transformers.PreTrainedToken
 
 
 def preprocess(
-        sources: Sequence[str],
-        targets: Sequence[str],
-        tokenizer: transformers.PreTrainedTokenizer,
+    sources: Sequence[str],
+    targets: Sequence[str],
+    tokenizer: transformers.PreTrainedTokenizer,
 ) -> Dict:
     """Preprocess the data by tokenizing."""
     examples = [s + t for s, t in zip(sources, targets)]
-    examples_tokenized, sources_tokenized = [_tokenize_fn(strings, tokenizer) for strings in (examples, sources)]
+    examples_tokenized, sources_tokenized = [
+        _tokenize_fn(strings, tokenizer) for strings in (examples, sources)
+    ]
     input_ids = examples_tokenized["input_ids"]
 
     labels = copy.deepcopy(input_ids)
@@ -113,16 +114,21 @@ def preprocess(
 @dataclass
 class DataCollatorForSupervisedDataset(object):
     """Collate examples for supervised fine-tuning."""
+
     tokenizer: transformers.PreTrainedTokenizer
 
     def __call__(self, instances: Sequence[Dict]) -> Dict[str, torch.Tensor]:
-        input_ids, labels = tuple([instance[key] for instance in instances] for key in ("input_ids", "labels"))
+        input_ids, labels = tuple(
+            [instance[key] for instance in instances] for key in ("input_ids", "labels")
+        )
         input_ids = [torch.tensor(x) for x in input_ids]
         input_ids = torch.nn.utils.rnn.pad_sequence(
             input_ids, batch_first=True, padding_value=self.tokenizer.pad_token_id
         )
         labels = [torch.tensor(x) for x in labels]
-        labels = torch.nn.utils.rnn.pad_sequence(labels, batch_first=True, padding_value=IGNORE_INDEX)
+        labels = torch.nn.utils.rnn.pad_sequence(
+            labels, batch_first=True, padding_value=IGNORE_INDEX
+        )
 
         return dict(
             input_ids=input_ids,
@@ -133,20 +139,21 @@ class DataCollatorForSupervisedDataset(object):
 
 def train_tokenize_function(examples, tokenizer):
     sources = [
-        build_instruction_prompt(instruction)
-        for instruction in examples['input']
+        build_instruction_prompt(instruction) for instruction in examples["input"]
     ]
-    targets = [f"{output}\n{EOT_TOKEN}" for output in examples['output']]
+    targets = [f"{output}\n{EOT_TOKEN}" for output in examples["output"]]
     data_dict = preprocess(sources, targets, tokenizer)
     return data_dict
 
 
 def train():
-    parser = transformers.HfArgumentParser((ModelArguments, DataArguments, TrainingArguments))
+    parser = transformers.HfArgumentParser(
+        (ModelArguments, DataArguments, TrainingArguments)
+    )
     model_args, data_args, training_args = parser.parse_args_into_dataclasses()
 
     if training_args.local_rank == 0:
-        print('=' * 100)
+        print("=" * 100)
         print(training_args)
 
     tokenizer = transformers.AutoTokenizer.from_pretrained(
@@ -154,7 +161,7 @@ def train():
         model_max_length=training_args.model_max_length,
         padding_side="right",
         use_fast=True,
-        trust_remote_code=True
+        trust_remote_code=True,
     )
 
     print("PAD Token:", tokenizer.pad_token, tokenizer.pad_token_id)
@@ -165,8 +172,7 @@ def train():
         print("Load tokenizer from {} over.".format(model_args.model_name_or_path))
 
     model = transformers.AutoModelForCausalLM.from_pretrained(
-        model_args.model_name_or_path,
-        torch_dtype=torch.bfloat16
+        model_args.model_name_or_path, torch_dtype=torch.bfloat16
     )
     print(model)
 
@@ -176,7 +182,7 @@ def train():
         inference_mode=False,  # 训练模式
         r=8,  # Lora 秩
         lora_alpha=32,  # Lora alaph，具体作用参见 Lora 原理
-        lora_dropout=0.1  # Dropout 比例
+        lora_dropout=0.1,  # Dropout 比例
     )
     model = get_peft_model(model, config)
 
@@ -184,10 +190,10 @@ def train():
         print("Load model from {} over.".format(model_args.model_name_or_path))
 
     raw_train_datasets = load_dataset(
-        'json',
+        "json",
         data_files=data_args.data_path,
         split="train",
-        cache_dir=training_args.cache_dir
+        cache_dir=training_args.cache_dir,
     )
     if training_args.local_rank > 0:
         torch.distributed.barrier()
@@ -200,13 +206,17 @@ def train():
         remove_columns=raw_train_datasets.column_names,
         load_from_cache_file=True,  # not args.overwrite_cache
         desc="Running Encoding",
-        fn_kwargs={"tokenizer": tokenizer}
+        fn_kwargs={"tokenizer": tokenizer},
     )
 
     data_collator = DataCollatorForSupervisedDataset(tokenizer=tokenizer)
-    data_module = dict(train_dataset=train_dataset, eval_dataset=None, data_collator=data_collator)
+    data_module = dict(
+        train_dataset=train_dataset, eval_dataset=None, data_collator=data_collator
+    )
 
-    trainer = Trainer(model=model, tokenizer=tokenizer, args=training_args, **data_module)
+    trainer = Trainer(
+        model=model, tokenizer=tokenizer, args=training_args, **data_module
+    )
 
     trainer.train()
     trainer.save_state()
