@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+from pathlib import Path
 
 from tqdm import tqdm
 
@@ -8,9 +9,9 @@ from translation_service import Translation
 
 
 class DusqlDataSet:
-    def __init__(self, home_path, translation_model_path):
+    def __init__(self, home_path, translation_model_path, cpu_threads=None):
         self.home_path = home_path
-        self.translation = Translation(translation_model_path)
+        self.translation = Translation(translation_model_path, cpu_threads=cpu_threads)
 
     def translation_service(self, text):
         result = self.translation.translate(text)
@@ -78,7 +79,7 @@ class DusqlDataSet:
                     a, b = one_join
                     table_name_zh_a, column_name_zh_a = a[0], a[1]
                     table_name_zh_b, column_name_zh_b = b[0], b[1]
-                    one_join_info = f"-- {table_name_zh_a}.{column_name_zh_a} can be joined with {table_name_zh_b}.{table_name_zh_b}"
+                    one_join_info = f"-- {table_name_zh_a}.{column_name_zh_a} can be joined with {table_name_zh_b}.{column_name_zh_b}"
                     joined_part.append(one_join_info)
                 whole_sql_info.append("\n".join(joined_part))
                 result[db_id] = {
@@ -91,6 +92,13 @@ class DusqlDataSet:
     def trans_schema(self):
         db_schema = self.load_data(os.path.join(self.home_path, "db_schema.json"))
         new_schema = []
+        translations = {}
+
+        def translate_once(text):
+            if text not in translations:
+                translations[text] = self.translation_service(text)
+            return translations[text]
+
         for one_db in tqdm(db_schema):
             db_id = one_db["db_id"]
             table_info = {}
@@ -98,11 +106,11 @@ class DusqlDataSet:
             table_en = {}
             for i, column_info in enumerate(tqdm(one_db["column_names"][1:])):
                 table_id, column_name = column_info
-                column_name_en = self.translation_service(column_name)
+                column_name_en = translate_once(column_name)
                 column_en[column_name] = column_name_en
                 column_type = one_db["column_types"][i]
                 table_name = one_db["table_names"][table_id]
-                table_name_en = self.translation_service(table_name)
+                table_name_en = translate_once(table_name)
                 table_en[table_name] = table_name_en
                 if table_name in table_info:
                     table_info[table_name].append([column_name, column_type])
@@ -140,7 +148,7 @@ class DusqlDataSet:
             for sample in tqdm(samples):
                 db_id = sample["db_id"]
                 question = sample["question"]
-                sql_query_zh = sample["sql_query"]
+                sql_query_zh = sample["query"]
                 sqlite_query = sqlite_info[db_id]["sqlite"]
                 prompt = f"""### Instructions:
 Your task is convert a question into a SQL query, given a Postgres database schema.
@@ -171,25 +179,59 @@ Based on your instructions, here is the SQL query I have generated to answer the
             )
 
 
+def positive_int(value):
+    try:
+        value = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("必须为正整数") from exc
+    if value < 1:
+        raise argparse.ArgumentTypeError("必须为正整数")
+    return value
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description="llama2-7B QLoRA")
     parser.add_argument(
         "--sql_home_path", type=str, default="./dusql/", help="dusql数据保存地址"
     )
     parser.add_argument(
-        "--translation_model_path", type=str, default="", help="翻译模型地址"
+        "--translation_model_path",
+        type=str,
+        default="",
+        help="翻译模型地址",
+    )
+    parser.add_argument(
+        "--cpu_threads",
+        type=positive_int,
+        default=None,
+        help="CPU 推理线程数（默认最多 8 个）",
     )
     return parser.parse_args()
 
 
 if __name__ == "__main__":
-    home_path = "./dusql/"
-    translation_model_path = ""
-    data = DusqlDataSet(home_path, translation_model_path)
+    args = parse_args()
+    project_root = Path(__file__).resolve().parent.parent
+
+    home_path = Path(args.sql_home_path)
+    if not home_path.is_absolute():
+        home_path = (Path.cwd() / home_path).resolve()
+
+    translation_model_path = args.translation_model_path
+    if not translation_model_path:
+        translation_model_path = str(project_root / "model" / "opus-mt-zh-en")
+
+    data = DusqlDataSet(home_path, translation_model_path, cpu_threads=args.cpu_threads)
+    new_schema = data.trans_schema()
+    with open(os.path.join(home_path, "new_schema.jsonl"), "w", encoding="utf-8") as f:
+        for schema_info in new_schema:
+            f.write(json.dumps(schema_info, ensure_ascii=False) + "\n")
+
     result = data.get_sqlite()
     with open(
         os.path.join(home_path, "sqlite_info_zh.json"), "w", encoding="utf-8"
     ) as f:
         json.dump(result, f, ensure_ascii=False)
+
     data.make_llm_data("dev.json", "llm_dev_zh.json")
     data.make_llm_data("train.json", "llm_train_zh.json")

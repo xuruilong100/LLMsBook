@@ -1,9 +1,10 @@
 import copy
+import os
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Optional, Dict, Sequence
 
 import torch
-import torch.distributed
 import transformers
 from datasets import load_dataset
 from peft import (
@@ -16,6 +17,7 @@ from transformers import Trainer
 
 IGNORE_INDEX = -100
 EOT_TOKEN = "<|EOT|>"
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def build_instruction_prompt(instruction: str):
@@ -30,7 +32,7 @@ You are an AI programming assistant, utilizing the DeepSeek Coder model, develop
 @dataclass
 class ModelArguments:
     model_name_or_path: Optional[str] = field(
-        default="/data/public_pretrain_models/deepseek-coder-1.3b-base"
+        default=str(PROJECT_ROOT / "model" / "deepseek-coder-1.3b-base")
     )
     # output_dir: Optional[str] = field(default="../output/")
 
@@ -38,15 +40,25 @@ class ModelArguments:
 @dataclass
 class DataArguments:
     data_path: str = field(
-        default="../data/dusql/llm_train_en.json",
+        default=str(PROJECT_ROOT / "data" / "dusql" / "llm_train_zh.json"),
         metadata={"help": "Path to the training data."},
     )
 
 
 @dataclass
 class TrainingArguments(transformers.TrainingArguments):
+    output_dir: str = field(default=str(PROJECT_ROOT / "finetune" / "saved_files"))
     cache_dir: Optional[str] = field(default=None)
     optim: str = field(default="adamw_torch")
+    use_cpu: bool = field(default=True)
+    per_device_train_batch_size: int = field(default=1)
+    gradient_accumulation_steps: int = field(default=8)
+    gradient_checkpointing: bool = field(default=True)
+    dataloader_pin_memory: bool = field(default=False)
+    cpu_threads: Optional[int] = field(
+        default=None,
+        metadata={"help": "CPU threads (default: at most 8)."},
+    )
     model_max_length: int = field(
         default=2048,
         metadata={
@@ -55,13 +67,19 @@ class TrainingArguments(transformers.TrainingArguments):
     )
 
 
-def safe_save_model_for_hf_trainer(trainer: transformers.Trainer, output_dir: str):
-    """Collects the state dict and dump to disk."""
-    state_dict = trainer.model.state_dict()
-    if trainer.args.should_save:
-        cpu_state_dict = {key: value.cpu() for key, value in state_dict.items()}
-        del state_dict
-        trainer._save(output_dir, state_dict=cpu_state_dict)  # noqa
+def configure_cpu(training_args):
+    if training_args.device.type != "cpu":
+        return
+    if training_args.fp16 or training_args.bf16:
+        raise ValueError(
+            "CPU training on this machine requires FP32: disable fp16 and bf16."
+        )
+    cpu_threads = training_args.cpu_threads
+    if cpu_threads is None:
+        cpu_threads = min(8, os.cpu_count() or 1)
+    if cpu_threads < 1:
+        raise ValueError("--cpu_threads must be a positive integer")
+    torch.set_num_threads(cpu_threads)
 
 
 def _tokenize_fn(
@@ -107,6 +125,10 @@ def preprocess(
 
     labels = copy.deepcopy(input_ids)
     for label, source_len in zip(labels, sources_tokenized["input_ids_lens"]):
+        if source_len >= len(label):
+            raise ValueError(
+                "The prompt leaves no room for an answer. Increase --model_max_length."
+            )
         label[:source_len] = IGNORE_INDEX
     return dict(input_ids=input_ids, labels=labels)
 
@@ -152,6 +174,8 @@ def train():
     )
     model_args, data_args, training_args = parser.parse_args_into_dataclasses()
 
+    configure_cpu(training_args)
+
     if training_args.local_rank == 0:
         print("=" * 100)
         print(training_args)
@@ -172,9 +196,11 @@ def train():
         print("Load tokenizer from {} over.".format(model_args.model_name_or_path))
 
     model = transformers.AutoModelForCausalLM.from_pretrained(
-        model_args.model_name_or_path, torch_dtype=torch.bfloat16
+        model_args.model_name_or_path,
+        dtype=torch.float32 if training_args.device.type == "cpu" else torch.bfloat16,
     )
-    print(model)
+    if training_args.gradient_checkpointing:
+        model.config.use_cache = False
 
     config = LoraConfig(
         task_type=TaskType.CAUSAL_LM,
@@ -195,14 +221,10 @@ def train():
         split="train",
         cache_dir=training_args.cache_dir,
     )
-    if training_args.local_rank > 0:
-        torch.distributed.barrier()
-
     train_dataset = raw_train_datasets.map(
         train_tokenize_function,
         batched=True,
-        batch_size=3000,
-        num_proc=32,
+        batch_size=256,
         remove_columns=raw_train_datasets.column_names,
         load_from_cache_file=True,  # not args.overwrite_cache
         desc="Running Encoding",
@@ -215,12 +237,12 @@ def train():
     )
 
     trainer = Trainer(
-        model=model, tokenizer=tokenizer, args=training_args, **data_module
+        model=model, processing_class=tokenizer, args=training_args, **data_module
     )
 
     trainer.train()
     trainer.save_state()
-    safe_save_model_for_hf_trainer(trainer=trainer, output_dir=training_args.output_dir)
+    trainer.save_model(training_args.output_dir)
 
 
 if __name__ == "__main__":

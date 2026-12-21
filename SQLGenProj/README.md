@@ -23,36 +23,35 @@
 ```shell
 cd data
 
-python3 dusql_process.py
+python dusql_process.py
 ```
-本次微调主要针对[dusql数据](https://aistudio.baidu.com/competition/detail/47/0/task-definition) 进行应用，并且由于当前dusql数据中，表格信息以中文为主，因此本次我们还将采用翻译模型对数据中的表格字段信息进行翻译，翻译器可以使用开源中-英翻译模型。
+本次微调主要针对[dusql数据](https://aistudio.baidu.com/datasetdetail/102167) 进行应用，并且由于当前dusql数据中，表格信息以中文为主，因此本次我们还将采用翻译模型对数据中的表格字段信息进行翻译，翻译器可以使用开源中-英翻译模型。
 
 
 本项目中采用huggiFace中的 [Helsinki-NLP/opus-mt-zh-en](https://huggingface.co/Helsinki-NLP/opus-mt-zh-en)
 
-注意：如果需要修改数据生成路径或名称，请修改data_helper.py中相关配置的路径。
+翻译模型默认从 `model/opus-mt-zh-en` 加载。使用 CPU 时，推理线程数默认为可用逻辑 CPU 数与 8 的较小值；可通过 `--cpu_threads` 调整，例如 `python dusql_process.py --cpu_threads 8`。数据目录和模型目录可分别通过 `--sql_home_path` 和 `--translation_model_path` 指定。安装项目依赖时需包含 `requirements.txt` 中的 SentencePiece 和 Sacremoses。
 
 ## 模型微调
 
-模型训练需要运行train.py文件，会自动生成output_dir文件夹，存放每个save_model_step保存的模型文件。
+训练脚本默认使用 `model/deepseek-coder-1.3b-base` 和 `data/dusql/llm_train_zh.json`，将 LoRA 适配器保存到 `finetune/saved_files`。运行前请先生成训练数据并安装项目依赖。
 
-本项目中采用deepseek 模型进行微调，模型为huggiFace中的 [deepseek-ai/deepseek-coder-6.7b-instruct](https://huggingface.co/deepseek-ai/deepseek-coder-6.7b-instruct)
+针对 8 核 CPU 和 32 GB 内存，默认使用 FP32、批次大小 1、梯度累积 8 步及梯度检查点；CPU 训练会比较慢。默认线程数为逻辑 CPU 数与 8 的较小值，可以通过 `--cpu_threads` 调整。模型路径、数据路径、输出目录和最大序列长度均可通过命令行修改，例如在项目根目录执行：
 
-命令如下：
-- 模型训练训练
 ```shell
 cd finetune
-python3 train_deepseek.py --model_name_or_path "your_deepseek_model_path" \
-                          --data_path "your_train_data_path" \
-                          --output_dir ./save_files
+
+python train_deepseek.py --cpu_threads 8 --output_dir ./finetune/saved_files
 ```
+
+长序列会显著增加内存使用和训练时间；可使用 `--model_max_length` 调整，但过短可能截断问题或 SQL 答案。
 
 ## 模型推理
 
 模型融合执行命令：
 ```shell
 cd predict
-python3 predict.py --model_path "your_model_path"
+python predict.py --model_path "your_model_path"
 ```
 ## 总结
 
