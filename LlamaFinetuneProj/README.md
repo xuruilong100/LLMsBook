@@ -32,7 +32,7 @@
 ```shell
 cd data
 
-python data_helper.py --data_path ./Belle_open_source_0.5M.jsonl 
+python data_helper.py --data_path ./train_0.5M_CN/Belle_open_source_0.5M.json 
 
 ```
 
@@ -46,9 +46,9 @@ python data_helper.py --data_path ./Belle_open_source_0.5M.jsonl
 ```shell
 cd finetune
 python train_lora_llama.py --train_args_json ./llama2-7B_LoRA.json  ^
-                           --train_data_path ../data/train-small.jsonl  ^
+                           --train_data_path ../data/train.jsonl  ^
                            --eval_data_path ../data/dev.jsonl  ^
-                           --model_name_or_path ../model/Llama2-Chinese-7b-Chat-ms  ^
+                           --model_name_or_path ../model/Llama2-Chinese-7b-Chat  ^
                            --seed 42  ^
                            --max_input_length 256  ^
                            --max_output_length 128  ^

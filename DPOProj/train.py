@@ -7,8 +7,10 @@ from peft import LoraConfig, TaskType
 from trl import DPOTrainer, DPOConfig
 
 from data_set import load_dataset
-from download_model import MODEL_DIR
+from download_model import MODEL_ROOT
 from my_model import load_model
+
+MODEL_DIR = MODEL_ROOT / "TinyLlama-1.1B-Chat-v0.6"
 
 
 def train(train_data, dev_data, model, tokenizer, ref_model):
@@ -83,10 +85,14 @@ def main():
         parser.error("--cpu-threads 必须大于 0")
     torch.set_num_threads(args.cpu_threads)
     torch.set_num_interop_threads(1)
-    print(f"PyTorch CPU 线程数: {torch.get_num_threads()}，算子间线程数: {torch.get_num_interop_threads()}")
+    print(
+        f"PyTorch CPU 线程数: {torch.get_num_threads()}，算子间线程数: {torch.get_num_interop_threads()}"
+    )
 
     model, tokenizer, ref_model = load_model(str(MODEL_DIR))
-    data_path = Path(__file__).resolve().parent / "data" / "zhihu_3k_rlfh.tsv"
+    data_path = (
+        Path(__file__).resolve().parent / "data" / "zhihu_rlhf_3k" / "zhihu_3k_rlfh.tsv"
+    )
     train_data, dev_data = load_dataset(data_path)
     train(train_data, dev_data, model, tokenizer, ref_model)
 

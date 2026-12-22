@@ -6,7 +6,7 @@ def parse_args():
     parser.add_argument(
         "--data_path",
         type=str,
-        default="./Belle_open_source_0.5M.json",
+        default="./train_0.5M_CN/Belle_open_source_0.5M.json",
         help="Belle数据地址",
     )
     parser.add_argument(

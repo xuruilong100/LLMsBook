@@ -47,7 +47,7 @@ def parse_args():
     parser.add_argument(
         "--train_data_path",
         type=str,
-        default="../data/train-small.jsonl",
+        default="../data/train.jsonl",
         help="训练数据路径",
     )
     parser.add_argument(
