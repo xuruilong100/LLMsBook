@@ -1,19 +1,10 @@
-# -*- coding:utf-8 -*-
-# @project: ChatGPT
-# @filename: merge_params
-# @author: 刘聪NLP
-# @zhihu: https://www.zhihu.com/people/LiuCongNLP
-# @contact: logcongcong@gmail.com
-# @time: 2024/1/31 21:15
-"""
-    文件说明：
-            
-"""
+import argparse
+
 import torch
+from peft import PeftModel
+
 from baichuan.modeling_baichuan import BaichuanForCausalLM
 from baichuan.tokenization_baichuan import BaichuanTokenizer
-import argparse
-from peft import PeftModel
 
 
 def set_args():

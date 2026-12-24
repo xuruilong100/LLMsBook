@@ -1,14 +1,3 @@
-# -*- coding:utf-8 -*-
-# @project: ChatGPT
-# @filename: data_helper
-# @author: 刘聪NLP
-# @zhihu: https://www.zhihu.com/people/LiuCongNLP
-# @contact: logcongcong@gmail.com
-# @time: 2024/1/31 21:14
-"""
-    文件说明：
-            
-"""
 import json
 import random
 

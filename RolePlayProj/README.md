@@ -30,7 +30,7 @@
 命令如下：
 
 ```shell
-python3 data_helper.py
+python data_helper.py
 ```
 
 注意：如果需要修改数据生成路径或名称，请修改data_helper.py文件78-83行，自行定义。
@@ -39,33 +39,22 @@ python3 data_helper.py
 
 模型训练需要运行train.py文件，会自动生成output_dir文件夹，存放每个save_model_step保存的模型文件。
 
-命令如下：
+Windows PowerShell 下，32 GB 内存和 CPU 版 PyTorch 的示例：
 
-```shell
-CUDA_VISIBLE_DEVICES=0 --master_port 5545  train.py --train_path data/train.json \
-                                                    --test_path data/test.json  \
-                                                    --model_name_or_path Baichuan2-7B-Chat/  \
-                                                    --per_device_train_batch_size 2  \
-                                                    --max_len 512  \
-                                                    --max_src_len 256  \
-                                                    --learning_rate 1e-4  \
-                                                    --weight_decay 0.1  \
-                                                    --num_train_epochs 1  \
-                                                    --gradient_accumulation_steps 4  \
-                                                    --warmup_ratio 0.03  \
-                                                    --seed 1234  \
-                                                    --show_loss_step 10  \
-                                                    --lora_dim 16  \
-                                                    --lora_alpha 64  \
-                                                    --save_model_step 300 \
-                                                    --lora_dropout 0.1  \
-                                                    --output_dir ./output_dir  \
-                                                    --gradient_checkpointing  \
-                                                    --ds_file ds_zero2_no_offload.json  \
-                                                    --is_skip
+```powershell
+.\.venv\Scripts\python.exe train.py `
+    --model_name_or_path .\Baichuan2-7B-Chat `
+    --train_path .\data\train.json `
+    --test_path .\data\test.json `
+    --output_dir .\output_dir `
+    --learning_rate 1e-4 `
+    --num_train_epochs 1 `
+    --save_model_step 300
 ```
 
-注意：当服务器资源不同或读者更换数据等时，可以在模型训练时修改响应参数，详细参数说明见代码或阅读书6.3.3小节。
+训练使用原生 PyTorch 单设备运行，不再需要 DeepSpeed，也不支持多卡。CPU 和 CUDA 都以 bitsandbytes NF4 量化线性层；CPU 使用 float32 计算，并自动启用梯度检查点。默认每批 1 条、梯度累积 4 次、序列长度 256、CPU 线程数 8，均可通过命令行调整。长样本会截断，至少为回复保留最多四分之一的序列空间；使用 `--is_skip` 则会跳过被截断的样本。学习率采用线性预热和线性衰减。
+
+4 位量化减少模型内存，但加载、激活值和操作系统仍需额外内存，32 GB 不保证在所有数据或系统负载下都足够。CPU 训练 7B 模型可能非常慢；建议关闭其他占内存程序，必要时缩短 `--max_len`，并保留足够的系统虚拟内存。
 
 Baichuan2-7B-Chat模型需要去 [HF](https://huggingface.co/baichuan-inc/Baichuan2-7B-Chat) 或 [HF-Mirror](https://hf-mirror.com/baichuan-inc/Baichuan2-7B-Chat) 下载
 
@@ -75,20 +64,17 @@ Baichuan2-7B-Chat模型需要去 [HF](https://huggingface.co/baichuan-inc/Baichu
 
 
 ## 模型推理
-通过Web端进行角色扮演推理测试，加载训练后的模型，针对“孙悟空”角色进行对话。
+CPU 可以直接加载原始模型和训练保存的 LoRA 参数，无需先合并模型。将下面的适配器路径替换为实际保存的目录：
 
-模型融合执行命令：
-```shell
-python3 merge_params.py --ori_model_dir "Baichuan2-7B-Chat/" --model_dir "output_dir/epoch-1-step-1002" --save_model_dir "output_dir/epoch-1-step-1002-merge"
+```powershell
+.\.venv\Scripts\python.exe web_demo.py `
+    --device cpu `
+    --model_path .\Baichuan2-7B-Chat `
+    --adapter_path .\output_dir\epoch-1-step-1002 `
+    --desc_path .\data\profiles-zh_desc.json
 ```
 
-加web页面命令如下：
-
-```shell
-python3 web_demo.py --device 0 --model_path "output_dir/epoch-1-step-1002-merge" --desc_path "data/profiles-zh_desc.json"
-```
-
-注意：如果修改模型路径，请修改--model_path参数。
+命令行推理可使用相同参数调用 `predict.py`。CPU 推理同样使用 4 位量化，并关闭生成缓存；生成速度会较慢。CPU 环境无需运行 `merge_params.py`。
 
 模型推理示例如下：
 

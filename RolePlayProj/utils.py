@@ -9,16 +9,55 @@
     文件说明：
             
 """
-import torch
-import random
-import numpy as np
-from transformers import set_seed
 import json
-import os
-from torch.utils.data import Dataset
-import bitsandbytes as bnb
-from tqdm import tqdm
 import math
+import os
+import random
+
+import bitsandbytes as bnb
+import numpy as np
+import torch
+from peft import PeftModel
+from torch.utils.data import Dataset
+from tqdm import tqdm
+from transformers import BitsAndBytesConfig, GenerationConfig, set_seed
+
+from baichuan.configuration_baichuan import BaichuanConfig
+from baichuan.modeling_baichuan import BaichuanForCausalLM
+
+
+def load_quantized_model(model_path, device):
+    config = BaichuanConfig.from_pretrained(model_path)
+    compute_dtype = config.torch_dtype if device.type == "cuda" else torch.float32
+    device_map = {"": device.index if device.type == "cuda" else "cpu"}
+    return BaichuanForCausalLM.from_pretrained(
+        model_path,
+        quantization_config=BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_compute_dtype=compute_dtype,
+            bnb_4bit_use_double_quant=True,
+            bnb_4bit_quant_type="nf4",
+            llm_int8_threshold=6.0,
+            llm_int8_has_fp16_weight=False,
+        ),
+        torch_dtype=compute_dtype,
+        device_map=device_map,
+    )
+
+
+def load_chat_model(model_path, device, adapter_path=None):
+    if device.type == "cpu":
+        model = load_quantized_model(model_path, device)
+    else:
+        model = BaichuanForCausalLM.from_pretrained(
+            model_path, device_map=str(device), torch_dtype=torch.bfloat16,
+        )
+    model.generation_config = GenerationConfig.from_pretrained(model_path)
+    if device.type == "cpu":
+        model.generation_config.use_cache = False
+    if adapter_path:
+        model = PeftModel.from_pretrained(model, adapter_path)
+    return model.eval()
 
 
 class Baichuan2PromptDataSet(Dataset):
@@ -35,6 +74,8 @@ class Baichuan2PromptDataSet(Dataset):
             generation_config: 模型相关配置信息
             is_skip: 不符合长度标准数据是否跳过
         """
+        if max_len < 4 or max_src_len < 0:
+            raise ValueError("max_len 必须至少为 4，且 max_src_len 不能为负数。")
         self.all_data = []
         skip_data_number = 0
         # 遍历文件中的每一个样本
@@ -46,14 +87,21 @@ class Baichuan2PromptDataSet(Dataset):
                 sys_prompt_id = tokenizer.encode(sample["instruction"])
                 # 构建用户输入内容
                 prompt_id = tokenizer.encode(sample["input"])
+                output_id = tokenizer.encode(sample["output"])
+                # 为角色标记、EOS 和回复预留空间，避免长输入挤掉训练目标。
+                target_reserve = min(len(output_id), max(1, max_len // 4))
+                available_input = max_len - 3 - target_reserve
+                if len(sys_prompt_id) > available_input:
+                    sys_prompt_id = sys_prompt_id[:available_input]
+                    skip_flag = True
+                max_prompt_len = min(max_src_len, available_input - len(sys_prompt_id))
                 # 当用户输入内容长度超过最大长度时，进行向前截断，并生成对应的label
-                if len(prompt_id) > max_src_len:
-                    prompt_id = prompt_id[:max_src_len]
+                if len(prompt_id) > max_prompt_len:
+                    prompt_id = prompt_id[:max_prompt_len]
                     skip_flag = True
                 input_ids = [generation_config.user_token_id] + prompt_id + [generation_config.assistant_token_id]
                 labels = [-100] * (len(prompt_id) + 2)
                 # 构建模型输出内容
-                output_id = tokenizer.encode(sample["output"])
                 # 当模型输出内容长度超过最大长度时，进行向前截断
                 max_tgt_len = max_len - 1 - len(input_ids) - len(sys_prompt_id)
                 if len(output_id) > max_tgt_len:
@@ -172,9 +220,9 @@ def save_model(model, tokenizer, output_dir, model_name):
     tokenizer.save_pretrained(save_dir)
 
 
-def find_all_linear_names(model):
+def find_all_linear_names(model, quantized=True):
     """找到模型中的所有线性层"""
-    cls = bnb.nn.Linear4bit
+    cls = bnb.nn.Linear4bit if quantized else torch.nn.Linear
     lora_module_names = set()
     for name, module in model.named_modules():
         if isinstance(module, cls):
@@ -191,20 +239,17 @@ def evaluation(model, eval_dataloader, device):
     total_loss = 0
     for step, batch in tqdm(enumerate(eval_dataloader), total=len(eval_dataloader), unit="batch"):
         batch = to_device(batch, device)
-        with torch.no_grad():
+        with torch.no_grad(), torch.autocast(
+                device_type=device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"):
             outputs = model(**batch, use_cache=False)
             loss = outputs.loss
             total_loss += loss.float()
     total_loss = total_loss / (step + 1)
 
-    try:
-        perplexity = torch.exp(total_loss)
-    except OverflowError:
-        perplexity = float("inf")
-    try:
-        perplexity = get_all_reduce_mean(perplexity).item()
-    except:
-        pass
+    perplexity = torch.exp(total_loss)
+    if torch.distributed.is_available() and torch.distributed.is_initialized():
+        perplexity = get_all_reduce_mean(perplexity)
+    perplexity = perplexity.item()
     model.train()
     return perplexity
 

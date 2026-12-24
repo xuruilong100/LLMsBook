@@ -20,26 +20,25 @@
 # limitations under the License.
 
 
-from .configuration_baichuan import BaichuanConfig
-from .generation_utils import build_chat_input, TextIterStreamer
-
 import math
-from typing import List, Optional, Tuple, Union
+import os
+from contextlib import contextmanager
 from threading import Thread
+from typing import List, Optional, Tuple, Union
 
 import torch
 import torch.utils.checkpoint
 from torch import nn
-from torch.nn import BCEWithLogitsLoss, CrossEntropyLoss, MSELoss
+from torch.nn import CrossEntropyLoss
 from torch.nn import functional as F
 from transformers import PreTrainedModel, PretrainedConfig
 from transformers.activations import ACT2FN
+from transformers.generation.utils import GenerationConfig, GenerationMixin
 from transformers.modeling_outputs import BaseModelOutputWithPast, CausalLMOutputWithPast
-from transformers.generation.utils import GenerationConfig
 from transformers.utils import logging, ContextManagers
 
-import os
-from contextlib import contextmanager
+from .configuration_baichuan import BaichuanConfig
+from .generation_utils import build_chat_input, TextIterStreamer
 
 logger = logging.get_logger(__name__)
 
@@ -111,6 +110,8 @@ class RMSNorm(nn.Module):
 class RotaryEmbedding(torch.nn.Module):
     def __init__(self, dim, max_position_embeddings=2048, base=10000, device=None):
         super().__init__()
+        self.dim = dim
+        self.base = base
         self.inv_freq = 1.0 / (base ** (torch.arange(0, dim, 2).float().to(device) / dim))
         self.max_seq_len_cached = max_position_embeddings
         t = torch.arange(self.max_seq_len_cached, device=self.inv_freq.device, dtype=torch.float32)
@@ -121,6 +122,11 @@ class RotaryEmbedding(torch.nn.Module):
 
     def forward(self, x, seq_len=None):
         # x: [bs, num_attention_heads, seq_len, head_size]
+        if self.inv_freq.is_meta:
+            self.inv_freq = 1.0 / (
+                self.base ** (torch.arange(0, self.dim, 2, device=x.device).float() / self.dim)
+            )
+            self.max_seq_len_cached = 0
         # This `if` block is unlikely to be run after we build sin/cos in `__init__`. Keep the logic here just in case.
         if seq_len > self.max_seq_len_cached:
             self.max_seq_len_cached = seq_len
@@ -532,7 +538,7 @@ def no_init_weights(_enable=True):
         _init_weights = old_init_weights
 
 
-class BaichuanForCausalLM(BaichuanPreTrainedModel):
+class BaichuanForCausalLM(BaichuanPreTrainedModel, GenerationMixin):
     def __init__(self, config, *model_args, **model_kwargs):
         super().__init__(config, *model_args, **model_kwargs)
         self.model = BaichuanModel(config)
@@ -540,7 +546,7 @@ class BaichuanForCausalLM(BaichuanPreTrainedModel):
         self.lm_head = NormHead(config.hidden_size, config.vocab_size, bias=False)
         if hasattr(config, "quantization_config") and isinstance(config.quantization_config,
                                                                  dict) and config.quantization_config.get(
-                'load_in_4bit', False):
+            'load_in_4bit', False):
             try:
                 from .quantizer import quantize_offline, init_model_weight_int4
             except ImportError:

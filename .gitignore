@@ -12,3 +12,5 @@
 /SQLGenProj/data/dusql
 /LlamaFinetuneProj/data/train_0.5M_CN
 /DPOProj/data/zhihu_rlhf_3k
+/RolePlayProj/.idea
+*.json
